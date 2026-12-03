@@ -87,6 +87,8 @@ export type MercadoLibreItem = Record<string, unknown> & {
   status?: string;
   sub_status?: string[];
   tags?: string[];
+  /** The publication this one was relisted from, when the seller used "Republicar". */
+  parent_item_id?: string | null;
   warranty?: string | null;
   seller_custom_field?: string | null;
   attributes?: MercadoLibreAttribute[];

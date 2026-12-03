@@ -492,6 +492,47 @@ describe('catalog sync', () => {
     assert.deepEqual(indexNow.submitted, [`/vehiculos/${slug}`], 'A car gone from Mercado Libre is submitted again');
   });
 
+  it('records the publication a car was relisted from, without counting it as a change', async () => {
+    const parentOf = async id =>
+      (await query('SELECT parent_publication_id FROM public.catalog_publications WHERE publication_id = $1', [id]))[0]
+        .parent_publication_id;
+    items.set('MLA90', item('MLA90', { parent_item_id: 'MLA89' }));
+    await notify('MLA90');
+    await runDeferred();
+    assert.equal(await parentOf('MLA90'), 'MLA89', 'A relisted car records its parent publication');
+
+    // A row saved before the column existed gets its parent on the next read, which changes nothing pages show.
+    items.set('MLA91', item('MLA91'));
+    await notify('MLA91');
+    await runDeferred();
+    assert.equal(await parentOf('MLA91'), null);
+    const [{ content_changed_at: before }] = await query(
+      "SELECT content_changed_at FROM public.catalog_publications WHERE publication_id = 'MLA91'",
+    );
+    indexNow.submitted.length = 0;
+    items.set('MLA91', item('MLA91', { parent_item_id: 'MLA88' }));
+    await notify('MLA91');
+    await runDeferred();
+    assert.equal(await parentOf('MLA91'), 'MLA88');
+    const [{ content_changed_at: after }] = await query(
+      "SELECT content_changed_at FROM public.catalog_publications WHERE publication_id = 'MLA91'",
+    );
+    assert.deepEqual(after, before, 'Recording the parent keeps the last real change date');
+    assert.deepEqual(indexNow.submitted, [], 'and submits nothing to search engines');
+
+    items.set('MLA92', item('MLA92', { parent_item_id: 'not-an-id' }));
+    await notify('MLA92');
+    await runDeferred();
+    assert.equal(await parentOf('MLA92'), null, 'A malformed parent is never stored');
+
+    // Close these cars again, as later tests expect only their own cars to be listed.
+    for (const id of ['MLA90', 'MLA91', 'MLA92']) {
+      items.delete(id);
+      await notify(id);
+    }
+    await runDeferred();
+  });
+
   it('does not let a worker whose lease expired overwrite a newer read', async () => {
     items.set('MLA3', item('MLA3'));
     await store.enqueueCatalogJobs(['MLA3']);

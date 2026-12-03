@@ -60,7 +60,7 @@ Las alertas de precio no usan la copia: leen Mercado Libre directamente antes de
 
 Pruebas locales: `npm run test:integration`, typecheck, lint, build y `test:metadata` con `SITE_INDEXING_ENABLED=false` y `true`. El test de almacenamiento simula escrituras condicionales e incluye dos renovaciones concurrentes, reutilización del access token guardado, espera durante una renovación en curso, rotación, timeout ambiguo, bloqueos interrumpidos que nunca se reclaman, recuperación y rechazo de escrituras obsoletas. La prueba real del store privado y de la cuenta requiere crearlo, configurar secretos, desplegar y autorizar después de revisar el PR. Probar también acceso denegado al blob sin credenciales, acceso desde localhost tras reiniciarlo y recuperación tras una revocación.
 
-La copia del catálogo usa las migraciones de Neon `20261031_catalog_sync.sql` y `20261102_catalog_vehicle_category.sql` (`npm run db:migrate`).
+La copia del catálogo usa las migraciones de Neon `20261031_catalog_sync.sql`, `20261102_catalog_vehicle_category.sql` y `20261203_catalog_parent_publication.sql` (`npm run db:migrate`). La última agrega `parent_publication_id`, la publicación de la que se republicó cada auto. Aplicarla en producción y en desarrollo antes de desplegar el código que la escribe: sin la columna, las escrituras de la sincronización fallan y se reintentan solas.
 
 ## Diagnóstico de estados y atributos de todas las publicaciones
 
