@@ -92,6 +92,10 @@ that a sync worker keeps current. Sync is one-way; nothing is edited on the site
    is retried, never guessed. Each row records its qualifying category in `vehicle_category`, and
    the database rejects any insert or update without one of those categories
    (`catalog_publications_vehicle_category_check`), so no other code path can store anything else.
+   When the seller relists a car with Mercado Libre's "Republicar", the new publication reports the
+   old one as `parent_item_id`, recorded in `parent_publication_id`
+   (`20261203_catalog_parent_publication.sql`). It is not page content, so recording it never
+   counts as a change. Rows saved before the column existed fill it when the sync reads them again.
 5. Pages and the share-image route render at request time but read the copy through a data cache
    shared across requests and instances (`lib/catalog/cache.ts`, `unstable_cache`; on Vercel, the
    Runtime Cache), so page views do not query the database. The list of available cars is tagged

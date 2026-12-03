@@ -87,18 +87,21 @@ export async function savePublication(
     attributes: source.attributes ?? [],
     permalink: source.permalink ?? null,
   };
+  // Not compared below: recording the relist parent of a stored row is not a change pages show.
+  const parentId =
+    typeof source.parent_item_id === 'string' && /^MLA\d+$/.test(source.parent_item_id) ? source.parent_item_id : null;
   const rows = await getSql()`WITH lease AS (
       SELECT 1 FROM public.catalog_sync_jobs WHERE publication_id = ${source.id}::text AND lease_id = ${lease}::uuid
     ), previous AS (
       SELECT price, currency, status, listed_at FROM public.catalog_publications WHERE publication_id = ${source.id}::text
     ), saved AS (
       INSERT INTO public.catalog_publications (publication_id, slug, status, price, currency, vehicle, source, description,
-        listed_at, source_updated_at, published_at, closed_at, vehicle_category)
+        listed_at, source_updated_at, published_at, closed_at, vehicle_category, parent_publication_id)
       SELECT ${source.id}::text, ${slug}::text, ${status}::text, ${vehicle.price}::numeric, ${vehicle.currency}::text,
         ${storedVehicle}::jsonb, ${JSON.stringify(publicSource)}::jsonb, ${description ? JSON.stringify(description) : null}::jsonb,
         ${toTimestamp(source.start_time ?? source.date_created)}::timestamptz, ${toTimestamp(source.last_updated)}::timestamptz,
         CASE WHEN ${status}::text = 'active' THEN now() END,
-        CASE WHEN ${status}::text IN ('closed', 'sold') THEN now() END, ${vehicleCategory}::text
+        CASE WHEN ${status}::text IN ('closed', 'sold') THEN now() END, ${vehicleCategory}::text, ${parentId}::text
       FROM lease
       ON CONFLICT (publication_id) DO UPDATE SET
         status = EXCLUDED.status, price = EXCLUDED.price, currency = EXCLUDED.currency,
@@ -110,7 +113,9 @@ export async function savePublication(
           THEN now() ELSE catalog_publications.content_changed_at END,
         published_at = COALESCE(catalog_publications.published_at, EXCLUDED.published_at),
         closed_at = CASE WHEN EXCLUDED.status IN ('closed', 'sold') THEN COALESCE(catalog_publications.closed_at, now()) END,
-        vehicle_category = EXCLUDED.vehicle_category, synced_at = now()
+        vehicle_category = EXCLUDED.vehicle_category,
+        parent_publication_id = COALESCE(EXCLUDED.parent_publication_id, catalog_publications.parent_publication_id),
+        synced_at = now()
       RETURNING publication_id, slug, price, currency, status, listed_at, content_changed_at
     ), history AS (
       INSERT INTO public.catalog_price_history (publication_id, price, currency)
