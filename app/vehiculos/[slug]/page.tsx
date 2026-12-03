@@ -20,7 +20,11 @@ import {
   listCatalogVehicles,
 } from '@/lib/integrations/mercado-libre/catalog';
 import { fullSizeMercadoLibreImageUrl } from '@/lib/integrations/mercado-libre/pictures';
-import { formatVehicleMileage, formatVehiclePrice } from '@/features/vehicles/presentation/formatters';
+import {
+  formatVehicleMileage,
+  formatVehiclePrice,
+  formatVehicleSearchTitle,
+} from '@/features/vehicles/presentation/formatters';
 import { unbreakableVersionSegments } from '@/features/vehicles/presentation/listing-cleanup';
 import { publicVehicleAttributes } from '@/features/vehicles/presentation/public-attributes';
 import { VehicleSpecificationGroups } from './_components/vehicle-specification-groups';
@@ -63,7 +67,10 @@ export async function generateMetadata({ params }: VehicleDetailPageProps): Prom
   }
 
   const status = getVehicleStatusPresentation(vehicle);
-  const title = `${vehicle.make} ${vehicle.model} ${vehicle.year} | Gonba's Garage`;
+  // A reserved or sold car is out of search results, and its title must not offer it for sale.
+  const title = `${
+    status.isAvailable ? formatVehicleSearchTitle(vehicle) : `${vehicle.make} ${vehicle.model} ${vehicle.year}`
+  } | Gonba's Garage`;
   const summary = `${vehicle.make} ${vehicle.model} ${vehicle.version}, ${vehicle.year}, ${formatVehicleMileage(vehicle.mileageKm)}.`;
   const description = status.isAvailable
     ? `${summary} Consultá disponibilidad en Gonba's Garage.`

@@ -61,6 +61,10 @@ Use `createPageMetadata()` from `lib/metadata.ts` for normal pages. Use `generat
 metadata depends on route data, as it does for `/vehiculos/[slug]`. Pass route-relative canonical and
 image paths; the root `metadataBase` resolves them against `NEXT_PUBLIC_SITE_URL`.
 
+A listed car's title is make, model, the first version segment without horsepower, year and "en venta"
+(`formatVehicleSearchTitle()`), because buyers search for a model with its engine and trim. A reserved
+or sold car keeps make, model and year without "en venta", since it is no longer for sale.
+
 Do not derive the canonical URL from request headers, deployment preview hostnames, or query strings.
 Do not add `keywords` metadata: it is not part of this project's SEO strategy.
 
@@ -160,6 +164,13 @@ closing contact callout, as other cars to keep browsing. The metadata check veri
 
 Each inventory record must provide a reliable `updatedAt`; sitemap `lastModified` must reflect a real
 content or availability update, not the build time.
+
+When the sync writes a change to a car page (a new listing, an edit, a reservation, a sale or a
+removal), it submits that page to IndexNow (`lib/search/indexnow.ts`) once the job is done, so Bing
+and the engines sharing its submissions recrawl it within minutes. Google ignores IndexNow and reads
+the sitemap. Only the indexable production site submits, and a failed submission is logged and never
+retries the job. The key is public by design: the site serves it as `public/{key}.txt`, and changing
+the key means renaming that file in the same change.
 
 ## Indexing gates and permanent-domain policy
 

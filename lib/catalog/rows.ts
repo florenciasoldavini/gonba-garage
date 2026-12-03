@@ -124,6 +124,8 @@ export function parseCatalogPublication(row: Row): CatalogPublication {
 export function parseSaveResult(row: Row) {
   return {
     saved: integer(row.saved, 'saved') === 1,
+    // Null when the lease was lost and nothing was written.
+    slug: optionalText(row.slug, 'slug'),
     priceChanged: integer(row.price_changes, 'price_changes') === 1,
     becameAvailable: integer(row.available, 'available') === 1,
     changed: integer(row.changed, 'changed') === 1,
@@ -132,7 +134,7 @@ export function parseSaveResult(row: Row) {
 
 /** The result of markPublicationRemoved's statement. */
 export function parseRemovalResult(row: Row) {
-  return { changed: boolean(row.changed, 'changed') };
+  return { slug: text(row.slug, 'slug'), changed: boolean(row.changed, 'changed') };
 }
 
 export function parseQueuedNotification(row: Row) {
