@@ -18,6 +18,7 @@ import {
   savePublication,
 } from '@/lib/catalog/store';
 import { expireCatalogPublication } from '@/lib/catalog/cache';
+import { notifyIndexNow } from '@/lib/search/indexnow';
 import { requireMercadoLibreEnv } from '@/lib/env';
 import { catalogAccessToken } from './access-token';
 import { failure, IntegrationFailure, safeFailure, type IntegrationIncident } from './failures';
@@ -114,19 +115,25 @@ export async function processNextCatalogJob({ includeDeferred = true } = {}) {
     const seller = requireMercadoLibreEnv('sellerId');
     const publication = await readCurrentPublication(job.id);
     let skipSeconds = 0;
+    // The stored slug of a car whose page changed: it was listed, edited, reserved or taken off sale.
+    let changedSlug: string | null = null;
     if (!publication) {
       // A stored vehicle is closed, and never skipped. Only an item never stored is.
       const removed = await markPublicationRemoved(job.id, lease);
       if (!removed) skipSeconds = SKIP_NOT_FOUND_SECONDS;
-      if (removed?.changed) expireCachedPages(job.id);
+      if (removed?.changed) changedSlug = removed.slug;
     } else if (String(publication.source.seller_id) === seller && publication.source.id === job.id) {
       const category = await vehicleCategory(publication.source);
-      if (category && (await savePublication(publication, category, lease)).changed) expireCachedPages(job.id);
+      const saved = category ? await savePublication(publication, category, lease) : null;
+      if (saved?.changed) changedSlug = saved.slug;
     } else if (String(publication.source.seller_id) !== seller) {
       skipSeconds = SKIP_OTHER_SELLER_SECONDS;
     }
+    if (changedSlug !== null) expireCachedPages(job.id);
     // Items of other sellers and items that are not vehicles are never stored. The job is done either way.
     await completeCatalogJob(job.id, lease, job.revision, skipSeconds);
+    // After the job is done, so a slow or failed submission never retries the job.
+    if (changedSlug) await notifyIndexNow([`/vehiculos/${changedSlug}`]);
   } catch (error) {
     const incident = safeFailure(error, 'catalog_sync').incident;
     await failCatalogJob(job.id, lease, job.revision, job.attempts, incidentCode(incident));

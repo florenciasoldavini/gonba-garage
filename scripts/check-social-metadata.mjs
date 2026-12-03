@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 // Pages with their own share card; every other generic page uses the branded default.
 const pageSocialImages = {
@@ -307,7 +308,15 @@ for (const route of routes) {
     );
     assert.ok(product.offers?.availability, `${route.path} should expose lifecycle availability`);
     assert.equal(breadcrumb?.itemListElement?.length, 3, `${route.path} should expose three breadcrumb levels`);
-    route.title = `${breadcrumb.itemListElement[2].name} ${product.vehicleModelDate} | Gonba's Garage`;
+    // Listed cars add the version's first segment without horsepower (formatVehicleSearchTitle).
+    const trim = String(product.vehicleConfiguration || '')
+      .split(' · ')[0]
+      .replace(/\b\d{2,3} ?CV\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    route.title = `${[breadcrumb.itemListElement[2].name, trim, product.vehicleModelDate, 'en venta']
+      .filter(Boolean)
+      .join(' ')} | Gonba's Garage`;
   }
 
   const expectedCanonical = normalizeUrl(new URL(route.path, canonicalOrigin));
@@ -386,6 +395,15 @@ assert.equal(
   vehicleResults.length,
   'Each vehicle should have a distinct social image',
 );
+
+// Search engines check the IndexNow key at the site root before accepting a submission.
+const indexNowKey = readFileSync(new URL('../lib/search/indexnow.ts', import.meta.url), 'utf8').match(
+  /INDEXNOW_KEY = '([0-9a-f]{32})'/,
+)?.[1];
+assert.ok(indexNowKey, 'lib/search/indexnow.ts should define the IndexNow key');
+const indexNowResponse = await fetch(new URL(`/${indexNowKey}.txt`, targetOrigin));
+assert.equal(indexNowResponse.status, 200, 'The IndexNow key file should be served');
+assert.equal((await indexNowResponse.text()).trim(), indexNowKey, 'The IndexNow key file should hold the key');
 
 const robotsResponse = await fetch(new URL('/robots.txt', targetOrigin));
 assert.equal(robotsResponse.status, 200, 'robots.txt should return 200');
@@ -584,6 +602,7 @@ for (const path of unlistedVehiclePaths) {
   assert.ok(offer?.price > 0, `${fixture.path} Offer keeps the price shown on the page`);
   assert.ok(metadata.description.includes(fixture.reason), `${fixture.path} description states the status`);
   assert.doesNotMatch(metadata.description, /Consultá disponibilidad/, `${fixture.path} must not imply availability`);
+  assert.doesNotMatch(metadata.title, /en venta/, `${fixture.path} title must not offer the car for sale`);
   assert.equal(metadata.openGraph.description, metadata.description);
   assert.equal(metadata.twitter.description, metadata.description);
   assert.equal(new URL(metadata.canonical).pathname, fixture.path, `${fixture.path} keeps its canonical`);

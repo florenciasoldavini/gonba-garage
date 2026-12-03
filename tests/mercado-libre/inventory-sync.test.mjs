@@ -56,6 +56,13 @@ vi.mock('next/server', async importOriginal => ({
   },
 }));
 vi.mock('@/lib/database', () => ({ getSql: () => state.sql, isDatabaseConfigured: () => true }));
+// Paths each sync job submitted to search engines (lib/search/indexnow.ts).
+const indexNow = vi.hoisted(() => ({ submitted: [] }));
+vi.mock('@/lib/search/indexnow', () => ({
+  notifyIndexNow: async paths => {
+    indexNow.submitted.push(...paths);
+  },
+}));
 vi.mock('@/lib/alerts/price-delivery', () => ({
   enqueuePriceItem: async () => assert.fail('Price alerts are disabled'),
   runPriceAlertWorkSafely: async () => {},
@@ -464,6 +471,25 @@ describe('catalog sync', () => {
     await runDeferred();
     assert.equal(await row('MLA2'), undefined);
     items.delete('MLA2');
+  });
+
+  it('tells search engines when a car page is added or taken off sale, and only then', async () => {
+    indexNow.submitted.length = 0;
+    items.set('MLA80', item('MLA80'));
+    await notify('MLA80');
+    await runDeferred();
+    const [{ slug }] = await query("SELECT slug FROM public.catalog_publications WHERE publication_id = 'MLA80'");
+    assert.deepEqual(indexNow.submitted, [`/vehiculos/${slug}`], 'A new car is submitted by its stored slug');
+
+    indexNow.submitted.length = 0;
+    await notify('MLA80');
+    await runDeferred();
+    assert.deepEqual(indexNow.submitted, [], 'An identical read submits nothing');
+
+    items.delete('MLA80');
+    await notify('MLA80');
+    await runDeferred();
+    assert.deepEqual(indexNow.submitted, [`/vehiculos/${slug}`], 'A car gone from Mercado Libre is submitted again');
   });
 
   it('does not let a worker whose lease expired overwrite a newer read', async () => {
