@@ -100,6 +100,9 @@ export default async function VehicleDetailPage({ params }: VehicleDetailPagePro
 
   // The slug is fixed at the first sync. Older or edited slugs for the same publication redirect.
   if (!publication) notFound();
+  // A car relisted on Mercado Libre keeps one page, its newest publication's: each earlier one
+  // redirects there in a single step (lib/catalog/store.ts).
+  if (publication.relistedAs) permanentRedirect(`/vehiculos/${publication.relistedAs}`);
   if (publication.vehicle.slug !== slug) permanentRedirect(`/vehiculos/${publication.vehicle.slug}`);
   const { vehicle } = publication;
   const pictures = publication.source.pictures ?? [];

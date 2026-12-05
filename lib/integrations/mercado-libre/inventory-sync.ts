@@ -10,6 +10,7 @@ import {
   finishReconciliation,
   hasDueNotificationJobs,
   leaseCatalogJob,
+  listRelistAncestors,
   markPublicationRemoved,
   pruneCatalogJobs,
   readStoredSyncState,
@@ -117,6 +118,8 @@ export async function processNextCatalogJob({ includeDeferred = true } = {}) {
     let skipSeconds = 0;
     // The stored slug of a car whose page changed: it was listed, edited, reserved or taken off sale.
     let changedSlug: string | null = null;
+    // Whether the car just recorded the publication it was relisted from.
+    let relinked = false;
     if (!publication) {
       // A stored vehicle is closed, and never skipped. Only an item never stored is.
       const removed = await markPublicationRemoved(job.id, lease);
@@ -126,14 +129,21 @@ export async function processNextCatalogJob({ includeDeferred = true } = {}) {
       const category = await vehicleCategory(publication.source);
       const saved = category ? await savePublication(publication, category, lease) : null;
       if (saved?.changed) changedSlug = saved.slug;
+      relinked = saved?.relinked ?? false;
     } else if (String(publication.source.seller_id) !== seller) {
       skipSeconds = SKIP_OTHER_SELLER_SECONDS;
     }
+    // Pages of the publications a car was relisted from redirect along the chain to its newest one
+    // (findCatalogPublication), so a new link, or a change to a publication in the chain, moves them.
+    const earlier = changedSlug !== null || relinked ? await listRelistAncestors(job.id) : [];
     if (changedSlug !== null) expireCachedPages(job.id);
+    for (const { id } of earlier) expireCachedPages(id);
     // Items of other sellers and items that are not vehicles are never stored. The job is done either way.
     await completeCatalogJob(job.id, lease, job.revision, skipSeconds);
-    // After the job is done, so a slow or failed submission never retries the job.
-    if (changedSlug) await notifyIndexNow([`/vehiculos/${changedSlug}`]);
+    // After the job is done, so a slow or failed submission never retries the job. Old pages that
+    // now redirect are submitted too, so search engines move to the new page sooner.
+    const submitted = [...(changedSlug ? [changedSlug] : []), ...(relinked ? earlier.map(({ slug }) => slug) : [])];
+    if (submitted.length) await notifyIndexNow(submitted.map(slug => `/vehiculos/${slug}`));
   } catch (error) {
     const incident = safeFailure(error, 'catalog_sync').incident;
     await failCatalogJob(job.id, lease, job.revision, job.attempts, incidentCode(incident));

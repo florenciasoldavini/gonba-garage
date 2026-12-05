@@ -13,6 +13,8 @@ import {
   parsePublicationHealth,
   parseQueuedNotification,
   parseReconciliationHealth,
+  parseRelist,
+  parseRelistAncestor,
   parseRemovalResult,
   parseSaveResult,
   parseStoredSyncState,
@@ -28,6 +30,8 @@ export type CatalogPublication = {
   vehicle: Vehicle;
   description: MercadoLibrePublication['description'];
   source: Pick<MercadoLibreItem, 'id' | 'title' | 'pictures' | 'attributes' | 'permalink'>;
+  /** The canonical slug of the car's newest publication, when this closed one was relisted since. */
+  relistedAs?: string | null;
 };
 
 const PUBLICATION_ID = /^MLA\d+$/;
@@ -37,6 +41,9 @@ const OVERDUE_JOB = '2 minutes';
 /** Given-up jobs of items never stored stay this long for diagnostics, then are deleted. */
 const GIVEN_UP_RETENTION_DAYS = 14;
 const NEW_LISTING_DAYS = 7;
+/** Bounds the walk along a chain of relists. A real car is relisted a handful of times. */
+const MAX_RELISTS = 20;
+const CLOSED_STATUSES: readonly string[] = ['closed', 'sold'];
 
 function toTimestamp(value: unknown) {
   if (typeof value !== 'string') return null;
@@ -57,14 +64,56 @@ export async function findCatalogPublication(id: string): Promise<CatalogPublica
   const rows = await getSql()`SELECT publication_id, slug, status, vehicle, source, description, content_changed_at
     FROM public.catalog_publications WHERE publication_id = ${id}`;
   if (!rows.length) return null;
-  return parseRow('catalog_publications', rows[0], parseCatalogPublication);
+  const publication = parseRow('catalog_publications', rows[0], parseCatalogPublication);
+  if (!CLOSED_STATUSES.includes(publication.vehicle.status)) return { ...publication, relistedAs: null };
+  return { ...publication, relistedAs: await findRelistedSlug(id) };
+}
+
+/**
+ * The slug of the newest publication of a car whose publication `id` was relisted, following every
+ * later relist (Mercado Libre's parent_item_id, in parent_publication_id), in any status. Pages of
+ * earlier publications redirect there in one step. Null unless the chain is unambiguous: each
+ * publication relisted exactly once, and every one before the newest closed.
+ */
+async function findRelistedSlug(id: string) {
+  const rows = await getSql()`WITH RECURSIVE chain AS (
+      SELECT publication_id, slug, status, 1 AS depth FROM public.catalog_publications
+      WHERE parent_publication_id = ${id} AND publication_id <> ${id}
+      UNION ALL
+      SELECT later.publication_id, later.slug, later.status, chain.depth + 1
+      FROM public.catalog_publications later JOIN chain ON later.parent_publication_id = chain.publication_id
+      WHERE chain.depth < ${MAX_RELISTS}::int AND later.publication_id <> ${id}
+    ) SELECT slug, status, depth FROM chain ORDER BY depth`;
+  const chain = parseRows('catalog_publications', rows, parseRelist);
+  if (!chain.length || chain.some((relist, index) => relist.depth !== index + 1)) return null;
+  if (chain.slice(0, -1).some(relist => !CLOSED_STATUSES.includes(relist.status))) return null;
+  return chain[chain.length - 1].slug;
+}
+
+/** The publications a car was relisted from before `id`, newest first, whose pages redirect along the chain. */
+export async function listRelistAncestors(id: string) {
+  if (!PUBLICATION_ID.test(id)) return [];
+  const rows = await getSql()`WITH RECURSIVE chain AS (
+      SELECT earlier.publication_id, earlier.slug, earlier.parent_publication_id, 1 AS depth
+      FROM public.catalog_publications later
+      JOIN public.catalog_publications earlier ON earlier.publication_id = later.parent_publication_id
+      WHERE later.publication_id = ${id} AND earlier.publication_id <> ${id}
+      UNION ALL
+      SELECT earlier.publication_id, earlier.slug, earlier.parent_publication_id, chain.depth + 1
+      FROM public.catalog_publications earlier JOIN chain ON earlier.publication_id = chain.parent_publication_id
+      WHERE chain.depth < ${MAX_RELISTS}::int AND earlier.publication_id <> ${id}
+    ) SELECT publication_id, slug FROM chain ORDER BY depth`;
+  const ancestors = parseRows('catalog_publications', rows, parseRelistAncestor);
+  // Only a corrupt chain that loops back on itself repeats a publication.
+  return [...new Map(ancestors.map(ancestor => [ancestor.id, ancestor])).values()];
 }
 
 /**
  * Saves an authoritative read while the caller still holds the item's job lease, so a worker whose
  * lease expired cannot overwrite a newer read. The slug is kept from the first sync. Returns
  * whether the row was written and its stored slug, whether it changed anything pages read (content,
- * status or listing order), whether a new price was recorded and whether the car became available.
+ * status or listing order), whether a new price was recorded, whether the car became available and
+ * whether it recorded the publication it was relisted from (`relinked`).
  *
  * Becoming available (a new active listing, or a paused, closed or sold one turning active) is
  * recorded for search alerts in the same statement, so it can never be lost between the save and
@@ -93,7 +142,7 @@ export async function savePublication(
   const rows = await getSql()`WITH lease AS (
       SELECT 1 FROM public.catalog_sync_jobs WHERE publication_id = ${source.id}::text AND lease_id = ${lease}::uuid
     ), previous AS (
-      SELECT price, currency, status, listed_at FROM public.catalog_publications WHERE publication_id = ${source.id}::text
+      SELECT price, currency, status, listed_at, parent_publication_id FROM public.catalog_publications WHERE publication_id = ${source.id}::text
     ), saved AS (
       INSERT INTO public.catalog_publications (publication_id, slug, status, price, currency, vehicle, source, description,
         listed_at, source_updated_at, published_at, closed_at, vehicle_category, parent_publication_id)
@@ -116,7 +165,7 @@ export async function savePublication(
         vehicle_category = EXCLUDED.vehicle_category,
         parent_publication_id = COALESCE(EXCLUDED.parent_publication_id, catalog_publications.parent_publication_id),
         synced_at = now()
-      RETURNING publication_id, slug, price, currency, status, listed_at, content_changed_at
+      RETURNING publication_id, slug, price, currency, status, listed_at, content_changed_at, parent_publication_id
     ), history AS (
       INSERT INTO public.catalog_price_history (publication_id, price, currency)
       SELECT publication_id, price, currency FROM saved
@@ -135,7 +184,10 @@ export async function savePublication(
       (SELECT count(*) FROM available)::int AS available,
       -- content_changed_at is now() only when this statement inserted the row or changed its content.
       (SELECT count(*) FROM saved WHERE saved.content_changed_at = now()
-        OR saved.listed_at IS DISTINCT FROM (SELECT listed_at FROM previous))::int AS changed`;
+        OR saved.listed_at IS DISTINCT FROM (SELECT listed_at FROM previous))::int AS changed,
+      -- The row has just recorded the publication it was relisted from, which redirects to it now.
+      (SELECT count(*) FROM saved WHERE saved.parent_publication_id
+        IS DISTINCT FROM (SELECT parent_publication_id FROM previous))::int AS relinked`;
   return parseRow('catalog_publications', rows[0], parseSaveResult);
 }
 

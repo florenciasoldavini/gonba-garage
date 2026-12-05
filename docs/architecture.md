@@ -96,6 +96,10 @@ that a sync worker keeps current. Sync is one-way; nothing is edited on the site
    old one as `parent_item_id`, recorded in `parent_publication_id`
    (`20261203_catalog_parent_publication.sql`). It is not page content, so recording it never
    counts as a change. Rows saved before the column existed fill it when the sync reads them again.
+   Pages of earlier publications redirect to the newest one (`findCatalogPublication` returns it as
+   `relistedAs`; rules in `docs/seo-and-social-metadata.md`). When a save records a new parent, or
+   changes a publication in a chain, the worker also expires the cached reads of every earlier
+   publication (`listRelistAncestors`), and submits the newly redirecting pages to IndexNow.
 5. Pages and the share-image route render at request time but read the copy through a data cache
    shared across requests and instances (`lib/catalog/cache.ts`, `unstable_cache`; on Vercel, the
    Runtime Cache), so page views do not query the database. The list of available cars is tagged
