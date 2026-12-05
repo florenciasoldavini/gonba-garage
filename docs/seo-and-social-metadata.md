@@ -152,6 +152,13 @@ the published price as a visible reference (so the Offer stays truthful), offer 
 link to up to three similar available cars. Those links give the page enduring
 value, so it stays reachable rather than returning 404. It stays out of search results, because the
 seller often relists the same car under a new publication, which would otherwise compete with it.
+
+A relisted car keeps one page. Mercado Libre's "Republicar" creates a new publication that names
+the old one (`parent_item_id`), so every earlier publication's page redirects permanently (308) to
+the newest one, in a single step however many times the car was relisted, and in any status: once
+the car sells, its old pages lead to its sold page. Only an unambiguous chain redirects: each
+publication relisted exactly once and every one before the newest closed. Anything else keeps its
+own sold page. The sync submits old pages that start redirecting to IndexNow with the new one.
 Their description states the status instead of inviting an availability query, and the share card
 omits a sold car's price because it is no longer current. Never redirect every removed vehicle to the
 homepage.
@@ -254,6 +261,8 @@ indexable, lists them in the sitemap and advertises it.
 
 Reserved and sold pages are listed nowhere, so the check covers them only when their slugs are passed
 in, comma-separated: `METADATA_UNLISTED_VEHICLES=<slug>,<slug> npm run test:metadata -- <origin>`.
+Earlier publications of relisted cars are passed the same way in `METADATA_RELISTED_VEHICLES`; the
+check expects each to redirect permanently to a car page that answers without a second redirect.
 The car's slug is the end of its URL. Without it the script says which checks were not covered, as it
 also does for the price alert form when email delivery is disabled on the server. The
 custom-domain checklist contains the separate live-launch verification.

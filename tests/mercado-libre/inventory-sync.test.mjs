@@ -533,6 +533,62 @@ describe('catalog sync', () => {
     await runDeferred();
   });
 
+  it('redirects every earlier publication of a relisted car to its newest one, in one step', async () => {
+    const slugOf = id => `toyota-corolla-xei-${id.toLowerCase()}`;
+    const relistedAs = async id => (await catalog.findCatalogPublication(slugOf(id))).relistedAs;
+    const save = async (id, changes) => {
+      items.set(id, item(id, changes));
+      await notify(id);
+      await runDeferred();
+    };
+    // Mercado Libre closes the old publication when the seller relists it.
+    await save('MLA93', { status: 'closed' });
+    assert.equal(await relistedAs('MLA93'), null, 'A closed car never relisted keeps its own page');
+
+    indexNow.submitted.length = 0;
+    dataCache.expired.length = 0;
+    await save('MLA94', { parent_item_id: 'MLA93' });
+    assert.equal(await relistedAs('MLA93'), slugOf('MLA94'));
+    assert.equal(await relistedAs('MLA94'), null, 'The newest publication keeps its page');
+    assert.deepEqual(
+      indexNow.submitted,
+      [`/vehiculos/${slugOf('MLA94')}`, `/vehiculos/${slugOf('MLA93')}`],
+      'The new page and the old page that now redirects are submitted',
+    );
+    assert.ok(
+      dataCache.expired.some(([tag]) => tag === 'catalog:publication:MLA93'),
+      "The old page's cached read expires",
+    );
+
+    await save('MLA94', { status: 'closed', parent_item_id: 'MLA93' });
+    await save('MLA95', { parent_item_id: 'MLA94' });
+    assert.equal(await relistedAs('MLA93'), slugOf('MLA95'), 'The oldest page skips the middle one');
+    assert.equal(await relistedAs('MLA94'), slugOf('MLA95'));
+    // The deployed backend serves the redirect to local servers too.
+    const backend = await catalogRoute.GET(
+      new Request('https://example.test/api/mercado-libre/catalog?item=MLA94', {
+        headers: { Authorization: `Bearer ${apiKey}` },
+      }),
+    );
+    assert.equal((await backend.json()).relistedAs, slugOf('MLA95'));
+
+    // Ambiguous chains redirect nowhere: an earlier publication still open, or a car relisted twice.
+    await save('MLA96', { parent_item_id: 'MLA95' });
+    assert.equal(await relistedAs('MLA93'), null, 'Not while two publications of the chain are open');
+    await save('MLA95', { status: 'closed', parent_item_id: 'MLA94' });
+    assert.equal(await relistedAs('MLA93'), slugOf('MLA96'));
+    await save('MLA97', { parent_item_id: 'MLA95' });
+    assert.equal(await relistedAs('MLA93'), null, 'Not when one publication was relisted twice');
+    assert.equal(await relistedAs('MLA96'), null, 'An open publication never redirects');
+
+    // Close these cars again, as later tests expect only their own cars to be listed.
+    for (const id of ['MLA93', 'MLA94', 'MLA95', 'MLA96', 'MLA97']) {
+      items.delete(id);
+      await notify(id);
+    }
+    await runDeferred();
+  });
+
   it('does not let a worker whose lease expired overwrite a newer read', async () => {
     items.set('MLA3', item('MLA3'));
     await store.enqueueCatalogJobs(['MLA3']);

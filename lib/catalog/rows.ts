@@ -129,7 +129,22 @@ export function parseSaveResult(row: Row) {
     priceChanged: integer(row.price_changes, 'price_changes') === 1,
     becameAvailable: integer(row.available, 'available') === 1,
     changed: integer(row.changed, 'changed') === 1,
+    relinked: integer(row.relinked, 'relinked') === 1,
   };
+}
+
+/** One later publication of a relisted car, from findRelistedSlug's statement. */
+export function parseRelist(row: Row) {
+  return {
+    slug: text(row.slug, 'slug'),
+    status: oneOf(STATUSES, row.status, 'status'),
+    depth: integer(row.depth, 'depth'),
+  };
+}
+
+/** One earlier publication of a relisted car, from listRelistAncestors' statement. */
+export function parseRelistAncestor(row: Row) {
+  return { id: publicationId(row.publication_id, 'publication_id'), slug: text(row.slug, 'slug') };
 }
 
 /** The result of markPublicationRemoved's statement. */

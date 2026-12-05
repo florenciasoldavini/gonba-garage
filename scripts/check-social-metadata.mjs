@@ -102,6 +102,12 @@ const unlistedVehiclePaths = (process.env.METADATA_UNLISTED_VEHICLES ?? '')
   .map(slug => slug.trim())
   .filter(Boolean)
   .map(slug => `/vehiculos/${slug}`);
+// Earlier publications of relisted cars, listed nowhere either (comma-separated slugs).
+const relistedVehiclePaths = (process.env.METADATA_RELISTED_VEHICLES ?? '')
+  .split(',')
+  .map(slug => slug.trim())
+  .filter(Boolean)
+  .map(slug => `/vehiculos/${slug}`);
 
 // Car titles are checked against the page's own structured data.
 const routes = [
@@ -545,6 +551,16 @@ const legacySlug = await fetch(new URL(`/vehiculos/otro-titulo-${publicationId}`
 });
 assert.equal(legacySlug.status, 308, 'A non-canonical slug should redirect permanently');
 assert.equal(new URL(legacySlug.headers.get('location'), targetOrigin).pathname, listedVehiclePath);
+// An earlier publication of a relisted car redirects to the newest one in one step.
+for (const path of relistedVehiclePaths) {
+  const relisted = await fetch(new URL(path, targetOrigin), { redirect: 'manual' });
+  assert.equal(relisted.status, 308, `${path} should redirect permanently to the car's newest publication`);
+  const newest = new URL(relisted.headers.get('location'), targetOrigin);
+  assert.match(newest.pathname, /^\/vehiculos\/[^/]+-mla\d+$/i, `${path} should redirect to a car page`);
+  assert.notEqual(newest.pathname, path);
+  const newestPage = await fetch(newest, { redirect: 'manual' });
+  assert.equal(newestPage.status, 200, `${path} should reach the newest publication without a second redirect`);
+}
 
 const homeHtml = await (await fetch(targetOrigin)).text();
 const lifecycleSitemap = await (await fetch(new URL('/sitemap.xml', targetOrigin))).text();
@@ -713,7 +729,9 @@ assert.doesNotMatch(homeHtml, /"@type":\s*"(?:Review|AggregateRating)"/, 'Home p
 
 console.table(results);
 console.log(
-  `\nSocial metadata and ${indexingEnabled ? 'enabled' : 'disabled'} indexing verification passed for ${routes.length} public routes` +
-    ` and ${unlistedVehiclePaths.length} reserved or sold car pages (alert emails ${alertsEnabled ? 'configured' : 'not configured'}).` +
-    (unlistedVehiclePaths.length ? '' : ' Reserved and sold pages not covered: set METADATA_UNLISTED_VEHICLES.'),
+  `\nSocial metadata and ${indexingEnabled ? 'enabled' : 'disabled'} indexing verification passed for ${routes.length} public routes,` +
+    ` ${unlistedVehiclePaths.length} reserved or sold car pages and ${relistedVehiclePaths.length} relisted car redirects` +
+    ` (alert emails ${alertsEnabled ? 'configured' : 'not configured'}).` +
+    (unlistedVehiclePaths.length ? '' : ' Reserved and sold pages not covered: set METADATA_UNLISTED_VEHICLES.') +
+    (relistedVehiclePaths.length ? '' : ' Relisted car redirects not covered: set METADATA_RELISTED_VEHICLES.'),
 );
