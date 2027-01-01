@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { connection } from 'next/server';
+import { preconnect } from 'react-dom';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { InnerPageMotion } from '@/components/motion/inner-page-motion';
@@ -27,6 +28,8 @@ export default async function VehiclesPage() {
   // Rendered per request, so a failed read is never stored as the page: it reaches error.tsx as a
   // 500. The vehicles come from the catalog cache, which the sync worker expires.
   await connection();
+  // The car photos load straight from Mercado Libre.
+  preconnect('https://http2.mlstatic.com');
   const quotePromise = getMepQuote();
   const vehicles = await listCatalogVehicles();
   const quote = await quotePromise;

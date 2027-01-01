@@ -23,7 +23,8 @@ const nextConfig: NextConfig = {
     formats: ['image/avif', 'image/webp'],
     // Next's defaults plus 512: desktop catalog photos render at 460–500px, between 384 and 640.
     imageSizes: [32, 48, 64, 96, 128, 256, 384, 512],
-    remotePatterns: [{ protocol: 'https', hostname: 'http2.mlstatic.com' }],
+    // No remotePatterns: car photos load from Mercado Libre directly (components/ui/skeleton-image.tsx).
+    // Through the optimizer they used up the plan's monthly quota, and the uncached ones broke.
   },
   // The vehicle social card and Apple icon read local files from disk; ship them with the function.
   outputFileTracingIncludes: {
