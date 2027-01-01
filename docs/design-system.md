@@ -131,9 +131,14 @@ Deliberate differences:
   on the canvas, 1600×1200) instead of a photo, never another car. Its alt text says "foto no
   disponible", and the car page offers nothing to enlarge or count. It stays a JPG because the
   share-image route only embeds local JPGs.
-- Images go through Next's optimizer as AVIF (WebP for browsers without it), except the car
-  page's main and expanded photo: that one is Mercado Libre's own full-size file (its WebP, or the
-  original when there is none), never re-encoded, so the buyer sees the photo at full quality.
+- Car photos load straight from Mercado Libre, never through Next's optimizer: the Vercel plan has a
+  monthly quota, and once it runs out every photo it has not cached fails with a 402. `SkeletonImage`
+  picks Mercado Libre's own WebP size for the slot; the car page's main and expanded photo use the
+  full-size file (its WebP, or the original when there is none). Only the site's own images go
+  through the optimizer, as AVIF (WebP for browsers without it).
+- Use `SkeletonImage` for photos. It shimmers while loading, retries a failed photo as the original
+  file, and then shows the no-photo placeholder (an empty slot for the site's own images), so the
+  browser's broken-image icon never appears.
 - The expanded photo is full screen with no bar: the make and model float top-left over a soft
   gradient, close top-right, and one glass pill at the bottom holds previous / count / next, the
   all-photos grid and zoom. Thumbnails only appear when asked for (the grid), never alongside the
