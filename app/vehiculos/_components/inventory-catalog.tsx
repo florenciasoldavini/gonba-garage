@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useGSAP } from '@gsap/react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -153,7 +153,10 @@ export function InventoryCatalog({ vehicles, quote, alertsEnabled, searchParams 
   // old layout: on a shorter page (no results) they sit past the last scroll position and those elements
   // never appear; on a taller one they play before the elements are in view. Measure again whenever the
   // page height changes. During a scroll, ScrollTrigger waits for it to end.
-  useEffect(() => {
+  // A layout effect, so the observer is gone before the next page is measured. An effect's cleanup runs
+  // later: opening a car changes the height too, and the refresh, which reads the scroll and writes it
+  // back, would then run on the car's page just as Next.js scrolls it to the top.
+  useLayoutEffect(() => {
     let height = document.body.offsetHeight;
     const observer = new ResizeObserver(() => {
       if (document.body.offsetHeight === height) return;
